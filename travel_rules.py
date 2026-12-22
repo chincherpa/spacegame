@@ -66,7 +66,7 @@ def formatiere_reisekosten(kosten):
     """Formatiert Reisekosten für die Anzeige."""
     if not kosten:
         return 'keine'
-    return ', '.join(f'{menge} {material}' for material, menge in kosten.items())
+    return ', '.join(f"{menge} {material.replace('_', ' ')}" for material, menge in kosten.items())
 
 
 # =============================================================================

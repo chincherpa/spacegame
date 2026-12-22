@@ -49,6 +49,9 @@ Erledigt:
   - Inventarwert rechnet mit Verkaufspreisen
   - Eisenbarren schmelzen in 1 Zyklus, die Weltraumstation braucht 50 statt 100
   - Astronaut_Erfahrung bringt auf dem Mars Gold statt Roheisen
+  - UI-Politur im echten Fenster geprüft: nichts mehr abgeschnitten oder vertauscht,
+    dunkle Eingabefelder, durchgehend deutsche Beschriftung
+  - Offene Details (Forschung, Werkstatt, Shop, Missionen, Reisen) ziehen jeden Zyklus nach
 
 Ideen für später:
   - Astronauten-Management (Erfahrung pro Person, Skills, Namen aus shipnames.py)

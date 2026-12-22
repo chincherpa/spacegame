@@ -31,7 +31,7 @@ durch das Spiel, F1 zeigt die Hilfe zum aktuellen Tab.
 
 ## Speichern
 
-Drei Slots über das Menü "File". Autosave und Beenden schreiben in den aktiven
+Drei Slots über das Menü "Datei". Autosave und Beenden schreiben in den aktiven
 Slot, also den zuletzt geladenen oder gespeicherten; mit ihm startet das Spiel
 auch beim nächsten Mal. Laufende Forschung,
 Bauaufträge, Reisen und Missionen werden mitgespeichert. Strg+S speichert sofort.

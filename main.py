@@ -40,6 +40,12 @@ FARBE_OK = '#8EF0A4'
 FARBE_FEHLER = '#FF9E9E'
 FARBE_HINWEIS = '#FFE08A'
 FARBE_ERFORSCHT = ('black', '#6CCB7F')
+# Eingabefelder, Listen und Fortschrittsbalken passend zum dunklen Hintergrund
+FARBE_FELD = '#14303D'
+FARBE_FELD_TEXT = '#D6E6EC'
+sg.set_options(input_elements_background_color=FARBE_FELD, input_text_color=FARBE_FELD_TEXT,
+               progress_meter_color=(FARBE_OK, FARBE_FELD), sbar_trough_color=FARBE_FELD,
+               sbar_background_color='#4A7A94', sbar_arrow_color=FARBE_FELD_TEXT)
 
 # Game timing
 TICK_INTERVAL = config.TICK_INTERVAL  # Tick interval in seconds
@@ -81,6 +87,8 @@ raumsonde_flug = None
 
 # Planets in fixed order; Erde is always known
 ALLE_PLANETEN = ['Erde', 'Mond', 'Mars']
+# Ortsangaben für Anzeigen und Logbuch
+AUF = {'Erde': 'auf der Erde', 'Mond': 'auf dem Mond', 'Mars': 'auf dem Mars'}
 
 # Materials that can be loaded as cargo on trips. Cargo lands in the storage
 # (Lager) of the destination planet. Missions, mining and departing ships
@@ -252,9 +260,14 @@ def vergib_belohnung(planet, belohnung):
       vorrat[name] = vorrat.get(name, 0) + menge
 
 
+def anzeigename(name):
+  """Name für die Anzeige: 'Seltene_Mineralien' -> 'Seltene Mineralien'."""
+  return name.replace('_', ' ')
+
+
 def formatiere_mengen(mengen):
   """'3 Werkzeug, 1 Baumaterial' - oder 'leer'."""
-  teile = [f'{menge} {name}' for name, menge in mengen.items() if menge]
+  teile = [f'{menge} {anzeigename(name)}' for name, menge in mengen.items() if menge]
   return ', '.join(teile) if teile else 'leer'
 
 
@@ -477,7 +490,8 @@ def zeige_Forschung(name):
     hinweis = 'Forschungspunkte reichen nicht aus'
   else:
     hinweis = ''
-  window['comment'].update(visible=bool(hinweis), value=hinweis)
+  window['comment'].update(visible=bool(hinweis), value=hinweis,
+                           text_color=FARBE_HINWEIS if laeuft or geplant else FARBE_FEHLER)
   window['already_researched'].update(visible=erforscht)
   window['do_research'].update(visible=offen and not bForschung_aktiv and not zu_teuer)
   # In die Warteschlange darf auch, was noch zu teuer ist: es startet, sobald die Punkte reichen.
@@ -498,6 +512,7 @@ def aktualisiere_forschungs_buttons():
 
 def aktualisiere_bau_queue_anzeige():
   """Zeigt die Bau-Warteschlange; beim vordersten Auftrag auch, worauf er wartet."""
+  window['storniere_bauauftrag'].update(disabled=not bau_queue)
   if not bau_queue:
     window['bau_queue_anzeige'].update(value="Keine Aufträge in der Warteschlange.")
     return
@@ -508,6 +523,7 @@ def aktualisiere_bau_queue_anzeige():
   window['bau_queue_anzeige'].update(value='\n'.join(zeilen))
 
 def aktualisiere_forschungs_queue_anzeige():
+  window['storniere_forschungsauftrag'].update(disabled=not forschungs_queue)
   queue_text = '\n'.join(forschungs_queue) if forschungs_queue else "Keine Aufträge in der Warteschlange."
   window['forschungs_queue_anzeige'].update(value=queue_text)
 
@@ -692,7 +708,7 @@ def beende_bauen():
       'Glückwunsch!\n\n'
       'Die Weltraumstation ist fertiggestellt.\n'
       f'Du hast das Spiel in {iTicks} Zyklen gewonnen!\n\n'
-      'Du kannst weiterspielen oder über "File → Neues Spiel" von vorn beginnen.',
+      'Du kannst weiterspielen oder über "Datei → Neues Spiel" von vorn beginnen.',
       title='Spiel gewonnen!',
       keep_on_top=True,
     )
@@ -803,7 +819,7 @@ def formatiere_log(eintraege):
   zeilen = []
   for eintrag in reversed(eintraege):
     zyklus, sep, text = str(eintrag).partition('\t')
-    zeilen.append(f'{zyklus:>6} │ {text}' if sep else str(eintrag))
+    zeilen.append(f'{zyklus:>6} │ {text}' if sep else f"{'':>6} │ {eintrag}")
   return '\n'.join(zeilen)
 
 def add2log(sString):
@@ -837,13 +853,13 @@ def erstelle_inventar_layout():
     anzahl = GAMESTATE['Inventar'].get(material, 0)
     beschreibung = get_material_beschreibung(material)
     inventar_zeilen.append([
-      sg.Column([
+      sg.pin(sg.Column([
         [
-          sg.Text(material, size=(20, 1), key=f'inv_name_{material}'),
+          sg.Text(anzeigename(material), size=(20, 1), key=f'inv_name_{material}'),
           sg.Text(str(anzahl), size=(10, 1), key=f'inv_anzahl_{material}'),
-          sg.Text(beschreibung, size=(35, 2), key=f'inv_desc_{material}', font=('Arial', 8)),
+          sg.Text(beschreibung, size=(45, None), key=f'inv_desc_{material}', font=('Arial', 9)),
         ]
-      ], key=f'inv_row_{material}', visible=anzahl > 0, pad=(0, 0))
+      ], key=f'inv_row_{material}', visible=anzahl > 0, pad=(0, 0)))
     ])
 
   return inventar_zeilen
@@ -888,17 +904,16 @@ def aktualisiere_raumschiff_anzeige():
 
 
 def erstelle_raumschiff_uebersicht():
-  """Erstellt eine Übersicht aller Raumschiffe (Mond/Mars werden bei Entdeckung eingeblendet)"""
-  mond = GAMESTATE['Planeten']['Mond']['entdeckt']
-  mars = GAMESTATE['Planeten']['Mars']['entdeckt']
-  return [
-    [sg.Text('Raumschiffe auf der Erde:', font=('Arial', 10, 'bold'))],
-    [sg.Text('', key='raumschiffe_erde', size=(50, 1))],
-    [sg.Text('Raumschiffe auf dem Mond:', font=('Arial', 10, 'bold'), key='raumschiffe_mond_label', visible=mond)],
-    [sg.Text('', key='raumschiffe_mond', size=(50, 1), visible=mond)],
-    [sg.Text('Raumschiffe auf dem Mars:', font=('Arial', 10, 'bold'), key='raumschiffe_mars_label', visible=mars)],
-    [sg.Text('', key='raumschiffe_mars', size=(50, 1), visible=mars)],
-  ]
+  """Eine Zeile je Planet (Mond/Mars werden bei Entdeckung eingeblendet)."""
+  zeilen = []
+  for planet in ALLE_PLANETEN:
+    sichtbar = planet == 'Erde' or GAMESTATE['Planeten'][planet]['entdeckt']
+    key = f'raumschiffe_{planet.lower()}'
+    zeilen.append([
+      sg.pin(sg.Text(f'{planet}:', size=(8, 1), key=f'{key}_label', visible=sichtbar)),
+      sg.pin(sg.Text('', key=key, size=(50, 1), visible=sichtbar)),
+    ])
+  return zeilen
 
 def berechne_inventar_statistiken():
   """Berechnet Verkaufswert und Typenzahl des Inventars auf der Erde.
@@ -975,14 +990,14 @@ def kann_reisen(von_planet, zu_planet, raumschiff_typ):
     return False, "Zielplanet nicht entdeckt"
   # Prüfen ob Raumschiff verfügbar
   if GAMESTATE['Raumschiffe'][von_planet][raumschiff_typ]['Anzahl'] <= 0:
-    return False, f"Kein {raumschiff_typ} auf {von_planet} verfügbar"
+    return False, f"Kein {raumschiff_typ} {AUF[von_planet]} verfügbar"
   # Prüfen ob Reichweite ausreicht
   entfernung = GAMESTATE['Planeten'][von_planet]['Entfernung'][zu_planet]
   reichweite = get_raumschiff_kapazitaet(raumschiff_typ).get('reichweite', 0)
   if reichweite== 0:
     return False, f"Reichweite von {raumschiff_typ} = {reichweite}"
   elif entfernung > reichweite:
-    return False, f"Reichweite von {raumschiff_typ} {reichweite} zu gering - {entfernung}"
+    return False, f"{raumschiff_typ} kommt nicht so weit (Reichweite {reichweite}, Entfernung {entfernung})"
   return True, "Reise möglich"
 
 def pruefe_reise(raumschiff_typ, von_planet, zu_planet, astronauten_anzahl, fracht_dict):
@@ -1003,7 +1018,7 @@ def pruefe_reise(raumschiff_typ, von_planet, zu_planet, astronauten_anzahl, frac
   if astronauten_anzahl > frei:
     gebunden = gebundene_astronauten(von_planet)
     zusatz = f", {gebunden} sind in Missionen/Expeditionen gebunden" if gebunden else ''
-    return False, f"Nicht genug freie Astronauten auf {von_planet} (frei: {frei}{zusatz})", {}
+    return False, f"Nicht genug freie Astronauten {AUF[von_planet]} (frei: {frei}{zusatz})", {}
   if astronauten_anzahl > kapazitaet['astronauten']:
     return False, f"Zu viele Astronauten für {raumschiff_typ} (max. {kapazitaet['astronauten']})", {}
   if sum(fracht_dict.values()) > kapazitaet['fracht']:
@@ -1016,7 +1031,7 @@ def pruefe_reise(raumschiff_typ, von_planet, zu_planet, astronauten_anzahl, frac
     bedarf[material] = bedarf.get(material, 0) + menge
   ausreichend, fehlend = travel_rules.pruefe_reisekosten(lager(von_planet), bedarf)
   if not ausreichend:
-    ort = 'Es fehlt' if von_planet == 'Erde' else f'Im Lager auf {von_planet} fehlt'
+    ort = 'Es fehlt' if von_planet == 'Erde' else f'Im Lager {AUF[von_planet]} fehlt'
     return False, f'{ort}: ' + travel_rules.formatiere_reisekosten(fehlend), verbrauch
   return True, '', verbrauch
 
@@ -1076,7 +1091,7 @@ def beende_reise(reise):
   vorrat = lager(reise.zu_planet)
   for material, anzahl in reise.fracht.items():
     vorrat[material] = vorrat.get(material, 0) + anzahl
-  add2log(f"Reise abgeschlossen: {reise.raumschiff_typ} ist auf {reise.zu_planet} angekommen "
+  add2log(f"Reise abgeschlossen: {reise.raumschiff_typ} ist {AUF[reise.zu_planet]} angekommen "
           f"({reise.astronauten} Astronauten, Fracht: {formatiere_mengen(reise.fracht) if reise.fracht else 'keine'})")
 
   # Auswirkungen eines unterwegs gezogenen Ereignisses verrechnen
@@ -1086,7 +1101,7 @@ def beende_reise(reise):
     # Funde und Verluste betreffen das Schiff, also den Vorrat am Ziel.
     for material, menge in ergebnis.get('material', {}).items():
       vorrat[material] = max(0, vorrat.get(material, 0) + menge)
-      gewinne.append(f'{menge:+d} {material}')
+      gewinne.append(f'{menge:+d} {anzeigename(material)}')
     if ergebnis.get('forschungspunkte'):
       iForschungspunkte += ergebnis['forschungspunkte']
       gewinne.append(f"{ergebnis['forschungspunkte']:+d} Forschungspunkte")
@@ -1295,11 +1310,11 @@ def aktualisiere_tab_sichtbarkeit():
 
 def aktualisiere_planeten_anzeige():
   """Aktualisiert die Astronauten-Anzeige im HQ und die Infos im Planeten-Tab"""
-  for planet, artikel in (('Erde', 'der'), ('Mond', 'dem'), ('Mars', 'dem')):
+  for planet in ALLE_PLANETEN:
     if planet != 'Erde' and not GAMESTATE['Planeten'][planet]['entdeckt']:
       continue
     window[f'astronauten_{planet.lower()}'].update(
-      value=f"Astronauten auf {artikel} {planet}: {GAMESTATE['Astronauten'][planet]}")
+      value=f"Astronauten {AUF[planet]}: {GAMESTATE['Astronauten'][planet]}")
     window[f'planet_{planet.lower()}_info'].update(value=planeten_info_text(planet))
 
 def erstelle_reise_interface():
@@ -1334,14 +1349,14 @@ def erstelle_reise_interface():
     [sg.HorizontalSeparator()],
     [sg.Text('Astronauten:'), sg.Spin([i for i in range(0, 11)], initial_value=0, size=(5, 1),
                                       key='reise_astronauten', readonly=True, enable_events=True)],
-    [sg.Text('Fracht (optional):', key='fracht_hinweis', size=(70, 2))],
+    [sg.Text('Fracht (optional):', key='fracht_hinweis', size=(80, 2))],
     *material_rows,
     [sg.HorizontalSeparator()],
-    [sg.Text('', key='reise_info', size=(70, 4))],
-    [sg.Button('Reise starten', key='starte_reise'), sg.Button('Abbrechen', key='reise_abbrechen')],
+    [sg.Text('', key='reise_info', size=(80, 5))],
+    [sg.Button('Reise starten', key='starte_reise'), sg.Button('Auswahl zurücksetzen', key='reise_abbrechen')],
     [sg.HorizontalSeparator()],
     [sg.Text('Aktive Reisen:', font=('Arial', 10, 'bold'))],
-    [sg.Multiline('', key='aktive_reisen', size=(60, 4), disabled=True)],
+    [sg.Multiline('', key='aktive_reisen', size=(85, 4), disabled=True)],
   ]
 
 def get_reise_auswahl(values):
@@ -1350,6 +1365,14 @@ def get_reise_auswahl(values):
   zu_planet = next((p for p in ALLE_PLANETEN if values.get(f'reise_zu_{p}')), None)
   raumschiff_typ = next((t for t in RAUMSCHIFF_TYPEN if values.get(f'reise_raumschiff_{t}')), None)
   return von_planet, zu_planet, raumschiff_typ
+
+
+def lese_reise_formular():
+  """Aktuelle Werte des Reise-Formulars - für Aktualisierungen ohne Fenster-Event."""
+  keys = [f'reise_{richtung}_{p}' for richtung in ('von', 'zu') for p in ALLE_PLANETEN]
+  keys += [f'reise_raumschiff_{t}' for t in RAUMSCHIFF_TYPEN]
+  keys += ['reise_astronauten'] + [f'fracht_{m}' for m in FRACHT_MATERIALIEN]
+  return {key: window[key].get() for key in keys}
 
 
 def lese_zahl(values, key):
@@ -1384,7 +1407,7 @@ def rueckflug_warnung(raumschiff_typ, von_planet, zu_planet, fracht):
   vorhanden = lager(zu_planet).get('Treibstoff', 0) + fracht.get('Treibstoff', 0)
   fehlt = rueck.get('Treibstoff', 0) - vorhanden
   if fehlt > 0:
-    return (f"Achtung: Auf {zu_planet} fehlen dann {fehlt} Treibstoff für den Rückflug "
+    return (f"Achtung: Es fehlen {AUF[zu_planet]} dann {fehlt} Treibstoff für den Rückflug "
             f"- als Fracht mitnehmen.")
   return ''
 
@@ -1394,7 +1417,7 @@ def aktualisiere_reise_info(values):
   von_planet, zu_planet, raumschiff_typ = get_reise_auswahl(values)
   if von_planet:
     window['fracht_hinweis'].update(
-      value=f"Fracht (optional) - Vorrat auf {von_planet}: "
+      value=f"Fracht (optional) - Vorrat {AUF[von_planet]}: "
             f"{formatiere_mengen({m: lager(von_planet).get(m, 0) for m in FRACHT_MATERIALIEN})}")
   else:
     window['fracht_hinweis'].update(value='Fracht (optional):')
@@ -1410,7 +1433,7 @@ def aktualisiere_reise_info(values):
   kapazitaet = get_raumschiff_kapazitaet(raumschiff_typ)
   verfuegbar = GAMESTATE['Raumschiffe'][von_planet][raumschiff_typ]['Anzahl']
   zeilen = [
-    f"Entfernung: {entfernung} Zyklen | Verfügbar auf {von_planet}: {verfuegbar}x {raumschiff_typ}",
+    f"Entfernung: {entfernung} Zyklen | Verfügbar {AUF[von_planet]}: {verfuegbar}x {raumschiff_typ}",
     f"Kapazität: {kapazitaet['astronauten']} Astronauten, {kapazitaet['fracht']} Fracht",
     f"Verbrauch: {travel_rules.formatiere_reisekosten(verbrauch)}",
   ]
@@ -1515,11 +1538,11 @@ def erstelle_erde_jobs_tab():
     for job_name, job_info in ERDE_JOBS.items():
         belohnung_text = ', '.join([f"{menge} {ressource}" for ressource, menge in job_info['belohnung'].items()])
         job_buttons.append([
-            sg.Button(job_name, key=f'start_erde_job_{job_name}'),
+            sg.Button(job_name, key=f'start_erde_job_{job_name}', size=(18, 1)),
             sg.Text(f"({job_info.get('benötigt_arbeiter', 1)} Arbeiter, {job_info['dauer']} Zyklen)")
         ])
         job_buttons.append([
-            sg.Text(f"  {job_info['beschreibung']}  →  {belohnung_text}", size=(60, 2), font=('Arial', 8))
+            sg.Text(f"{job_info['beschreibung']}  →  {belohnung_text}", font=('Arial', 9))
         ])
 
     return [
@@ -1602,7 +1625,7 @@ def zeige_mondmission(name):
     text += f"• Mission '{vor}' {'✓' if mission_abgeschlossen(vor) else '✗'}\n"
   text += "\nBelohnungen:\n"
   for belohnung, wert in mission['belohnung'].items():
-    text += f"• {belohnung.replace('_', ' ')}: {wert}\n"
+    text += f"• {anzeigename(belohnung)}: {wert}\n"
   window['desc_mondmission_anforderungen'].update(value=text, visible=True)
 
   ok, grund = pruefe_mondmission(name)
@@ -1755,13 +1778,13 @@ def erstelle_mining_tab():
         [sg.Text('Mond-Expedition', font=('Arial', 11, 'bold'))],
         [sg.Text(mond_exp['beschreibung'], size=(45, 1))],
         [sg.Text(kosten(mond_exp), size=(45, 2))],
-        [sg.Text('', key='mining_status_Mond', size=(45, 4))],
+        [sg.Text('', key='mining_status_Mond', size=(45, None))],
         [sg.Button('Expedition starten', key='mining_starte_Mond')],
         [sg.HorizontalSeparator()],
         [sg.Text('Mars-Expedition', font=('Arial', 11, 'bold'), visible=mars_sichtbar, key='mining_mars_title')],
         [sg.Text(mars_exp['beschreibung'], size=(45, 1), visible=mars_sichtbar, key='mining_mars_desc')],
         [sg.Text(kosten(mars_exp), size=(45, 2), visible=mars_sichtbar, key='mining_mars_req')],
-        [sg.Text('', key='mining_status_Mars', size=(45, 4), visible=mars_sichtbar)],
+        [sg.Text('', key='mining_status_Mars', size=(45, None), visible=mars_sichtbar)],
         [sg.Button('Expedition starten', key='mining_starte_Mars', visible=mars_sichtbar)],
     ]
 
@@ -1769,9 +1792,9 @@ def erstelle_mining_tab():
         [sg.Text('Laufende Expeditionen:', font=('Arial', 10, 'bold'))],
         *[
             [
-                sg.Text('', key=f'mining_slot_{i}_text', size=(22, 1), visible=False),
-                sg.ProgressBar(100, orientation='h', size=(12, 15), key=f'mining_slot_{i}_bar', visible=False),
-                sg.Button('■', key=f'mining_slot_{i}_stop', visible=False, tooltip='Expedition abbrechen'),
+                sg.pin(sg.Text('', key=f'mining_slot_{i}_text', size=(18, 1), visible=False)),
+                sg.pin(sg.ProgressBar(100, orientation='h', size=(12, 15), key=f'mining_slot_{i}_bar', visible=False)),
+                sg.pin(sg.Button('■', key=f'mining_slot_{i}_stop', visible=False, tooltip='Expedition abbrechen')),
             ]
             for i in range(MINING_SLOTS)
         ],
@@ -1788,6 +1811,9 @@ def erstelle_mining_tab():
     ]
 
 
+HINWEIS_MISSION = 'Wähle links eine Mission aus, um Anforderungen und Belohnungen zu sehen.'
+
+
 def erstelle_mondmission_tab():
   """Erstellt das Tab für Mondmissionen"""
   return [
@@ -1797,23 +1823,23 @@ def erstelle_mondmission_tab():
 
     [
       sg.Column([
-        *[[sg.Button(name, key=f'mondmission_{name}', size=(44, 1))] for name in ACTIONS],
+        *[[sg.Button(name, key=f'mondmission_{name}', size=(42, 1))] for name in ACTIONS],
       ], vertical_alignment='top'),
 
       sg.VerticalSeparator(),
 
       sg.Column([
-        [sg.Text('', key='desc_mondmission', size=(50, 6), visible=False)],
-        [sg.Text('', key='desc_mondmission_anforderungen', size=(50, 8), visible=False)],
-        [sg.Button('Mission starten', key='do_mondmission', visible=False)],
-        [sg.Text('', key='mondmission_unmöglich', visible=False, text_color=FARBE_FEHLER)],
-        [sg.Text('Mission abgeschlossen', key='mondmission_completed', visible=False, text_color=FARBE_OK)],
+        [sg.Text(HINWEIS_MISSION, key='desc_mondmission', size=(40, None))],
+        [sg.pin(sg.Text('', key='desc_mondmission_anforderungen', size=(40, None), visible=False))],
+        [sg.pin(sg.Button('Mission starten', key='do_mondmission', visible=False))],
+        [sg.pin(sg.Text('', key='mondmission_unmöglich', size=(40, None), visible=False, text_color=FARBE_FEHLER))],
+        [sg.pin(sg.Text('✓ Mission abgeschlossen', key='mondmission_completed', visible=False, text_color=FARBE_OK))],
         [sg.Text('Laufende Missionen:', font=('Arial', 10, 'bold'))],
         *[
           [
-            sg.Text('', key=f'slot_{i}_text', size=(40, 1), visible=False),
-            sg.ProgressBar(100, orientation='h', size=(12, 15), key=f'slot_{i}_bar', visible=False),
-            sg.Button('■', key=f'slot_{i}_stop', visible=False, tooltip='Mission abbrechen'),
+            sg.pin(sg.Text('', key=f'slot_{i}_text', size=(26, 2), visible=False)),
+            sg.pin(sg.ProgressBar(100, orientation='h', size=(8, 15), key=f'slot_{i}_bar', visible=False)),
+            sg.pin(sg.Button('■', key=f'slot_{i}_stop', visible=False, tooltip='Mission abbrechen')),
           ]
           for i in range(len(MISSION_SLOTS))
         ],
@@ -1828,14 +1854,14 @@ lTab_Mining = erstelle_mining_tab()
 # String, das angezeigte Label nur den Teil davor.
 _SLOTS = range(1, saveslots.SLOT_ANZAHL + 1)
 menu_def = [
-  ['&File', [
+  ['&Datei', [
     'Neues Spiel::neues_spiel',
     '---',
     '&Speichern', [f'Slot {s}::save_slot_{s}' for s in _SLOTS],
     '&Laden', [f'Slot {s}::load_slot_{s}' for s in _SLOTS],
     'Spielstände anzeigen::slot_uebersicht',
     '---',
-    'Exit::exit',
+    'Beenden::exit',
   ]],
   ['&Hilfe', [
     'Kurzanleitung::hilfe_allgemein',
@@ -1851,63 +1877,69 @@ lTab_HQ = [
   # Astronauten-Übersicht
   [sg.Text('Astronauten-Verteilung:', font=('Arial', 10, 'bold'))],
   [sg.Text(f"Astronauten auf der Erde: {GAMESTATE['Astronauten']['Erde']}", key='astronauten_erde')],
-  [sg.Text(f"Astronauten auf dem Mond: {GAMESTATE['Astronauten']['Mond']}", key='astronauten_mond', visible=GAMESTATE['Planeten']['Mond']['entdeckt'])],
-  [sg.Text(f"Astronauten auf dem Mars: {GAMESTATE['Astronauten']['Mars']}", key='astronauten_mars', visible=GAMESTATE['Planeten']['Mars']['entdeckt'])],
+  [sg.pin(sg.Text('', key='astronauten_mond', size=(40, 1), visible=GAMESTATE['Planeten']['Mond']['entdeckt']))],
+  [sg.pin(sg.Text('', key='astronauten_mars', size=(40, 1), visible=GAMESTATE['Planeten']['Mars']['entdeckt']))],
 
   [sg.HorizontalSeparator()],
 
   # Schnell-Aktionen
   [sg.Text('Schnell-Aktionen:', font=('Arial', 10, 'bold'))],
-  [sg.Text('Sende eine Raumsonde in den Weltraum, um etwas zu entdecken', key='hq_sonde_hinweis',
-           visible=not (GAMESTATE['Planeten']['Mond']['entdeckt'] and GAMESTATE['Planeten']['Mars']['entdeckt']))],
-  [sg.Button('Starte Raumsonde', key='starte_raumsonde', visible=GAMESTATE['Inventar'].get('Raumsonde', 0) > 0)],
-  [sg.Text('', key='raumsonde_status', size=(60, 1), visible=False)],
+  [sg.pin(sg.Text('Sende eine Raumsonde in den Weltraum, um etwas zu entdecken', key='hq_sonde_hinweis',
+                  visible=not (GAMESTATE['Planeten']['Mond']['entdeckt'] and GAMESTATE['Planeten']['Mars']['entdeckt'])))],
+  [sg.pin(sg.Button('Starte Raumsonde', key='starte_raumsonde', visible=GAMESTATE['Inventar'].get('Raumsonde', 0) > 0))],
+  [sg.pin(sg.Text('', key='raumsonde_status', size=(80, 1), visible=False))],
 
   [sg.HorizontalSeparator()],
   # Aktive Reisen (Übersicht)
   [sg.Text('Aktive Reisen:', font=('Arial', 10, 'bold'))],
-  [sg.Text('', key='aktive_reisen_uebersicht', size=(60, 3))],
+  [sg.Text('', key='aktive_reisen_uebersicht', size=(85, None))],
 
   [sg.HorizontalSeparator()],
   # Tutorial: nächstes Ziel
   [sg.Text('Nächstes Ziel:', font=('Arial', 10, 'bold'))],
-  [sg.Text('', key='naechstes_ziel', size=(60, 4), text_color='light green')],
+  [sg.Text('', key='naechstes_ziel', size=(75, None), text_color=FARBE_OK)],
   [sg.Button('Kurzanleitung', key='zeige_kurzanleitung'),
    sg.Button('Erfolge und Statistik', key='zeige_erfolge')],
 ]
+
+# Platzhalter, solange nichts ausgewählt ist
+HINWEIS_FORSCHUNG = 'Wähle links eine Technologie aus, um Details zu sehen.'
+HINWEIS_BAUEN = 'Wähle links ein Produkt aus, um Rezept und Bestand zu sehen.'
+HINWEIS_SHOP = 'Wähle links einen Artikel aus, um Beschreibung und Preis zu sehen.'
 
 lTab_Forschung = [
   [
     sg.Column([
       [
-        sg.Button(button_text=name, key=f'Erforsche {name}',
+        sg.Button(button_text=name, key=f'Erforsche {name}', size=(18, 1),
                   visible=(not data.get('erforschbar nach')
                            or GAMESTATE['Forschung'][data['erforschbar nach']]['erforscht'])),
         sg.Image('images/checkmark.png', visible=GAMESTATE['Forschung'][name]['erforscht'], key=f'img_{name}')
       ]
       for name, data in SCIENCE.items()
-    ]),
+    ], vertical_alignment='top'),
     sg.VerticalSeparator(),
     sg.Column([
-      [sg.Text('Wähle links eine Technologie aus, um Details zu sehen.', key='desc_research', size=(30, 6))],
-      [sg.Text('', key='desc_dauer', visible=False)],
-      [sg.Text('', key='desc_costs', visible=False)],
-      [sg.Text('', key='desc_voraussetzung', visible=False)],
-      [sg.Text('', key='comment', visible=False, text_color=FARBE_FEHLER)],
+      [sg.Text(HINWEIS_FORSCHUNG, key='desc_research', size=(55, None))],
+      [sg.pin(sg.Text('', key='desc_dauer', visible=False))],
+      [sg.pin(sg.Text('', key='desc_costs', visible=False))],
+      [sg.pin(sg.Text('', key='desc_voraussetzung', visible=False))],
+      [sg.pin(sg.Text('', key='comment', visible=False, text_color=FARBE_FEHLER))],
       [
-        sg.Button('Erforschen', key='do_research', visible=False),
-        sg.Text('✓ bereits erforscht', key='already_researched', visible=False, text_color=FARBE_OK)
+        sg.pin(sg.Button('Erforschen', key='do_research', visible=False)),
+        sg.pin(sg.Button('In Warteschlange', key='queue_research', visible=False)),
+        sg.pin(sg.Text('✓ bereits erforscht', key='already_researched', visible=False, text_color=FARBE_OK)),
       ],
+      [sg.HorizontalSeparator()],
+      [sg.pin(sg.Text('', key='forschung_status', visible=False, text_color=FARBE_HINWEIS, size=(40, 1)))],
       [
-        sg.ProgressBar(1, orientation='h', size=(20, 20), key='progressbar_Forschung', visible=False),
-        sg.Button('Erforschen stoppen', key='stop_research', visible=False),
+        sg.pin(sg.ProgressBar(1, orientation='h', size=(30, 20), key='progressbar_Forschung', visible=False)),
+        sg.pin(sg.Button('Forschung stoppen', key='stop_research', visible=False)),
       ],
-      [sg.Text('', key='forschung_status', visible=False, text_color=FARBE_HINWEIS, size=(30, 1))],
-      [sg.Button('In Queue stellen', key='queue_research', visible=False)],
       [sg.Text('Warteschlange:', font=('Arial', 10, 'bold'))],
-      [sg.Multiline('Keine Aufträge in der Warteschlange.', key='forschungs_queue_anzeige', size=(30, 3), disabled=True)],
+      [sg.Multiline('Keine Aufträge in der Warteschlange.', key='forschungs_queue_anzeige', size=(55, 4), disabled=True)],
       [sg.Button('Letzten Forschungsauftrag stornieren', key='storniere_forschungsauftrag')],
-    ]),
+    ], vertical_alignment='top'),
   ],
 ]
 
@@ -1915,26 +1947,28 @@ lTab_Werkstatt = [
   [
     sg.Column([
       [
-        sg.Button(button_text=name, key=f'baue_{name}', visible=GAMESTATE['Forschung'][name]['erforscht']),
+        sg.Button(button_text=name, key=f'baue_{name}', size=(18, 1),
+                  visible=GAMESTATE['Forschung'][name]['erforscht']),
       ]
       for name in SCIENCE
-
-    ]),
+    ], vertical_alignment='top'),
     sg.VerticalSeparator(),
     sg.Column([
-      [sg.Text('Wähle links ein Produkt aus, um Rezept und Bestand zu sehen.', key='desc_bauen', size=(40, 4))],
-      [sg.Text('', key='desc_materialien', size=(40, 12), visible=False)],
-      [sg.Text('Anzahl:', key='label_anzahl_bauen', visible=False), sg.Spin(values=[1], initial_value=1, key='anzahl_bauen', size=(5, 1), readonly=True, visible=False),
-       sg.Button('Bauen', key='do_bauen', visible=False),
-       sg.Button('In Queue stellen', key='queue_bauen', visible=False)],
-      [sg.Text('', key='bauen_unmöglich', visible=False, text_color=FARBE_FEHLER)],
-      [sg.ProgressBar(1, orientation='h', size=(30, 20), key='progressbar_Bauen', visible=False)],
-      [sg.Text('', key='bau_status', visible=False, text_color=FARBE_HINWEIS, size=(40, 1)),
-       sg.Button('Bauen stoppen', key='stop_bauen', visible=False)],
-      [sg.Text('Warteschlange:', font=('Arial',10,'bold'))],
-      [sg.Multiline('Keine Aufträge in der Warteschlange.', key='bau_queue_anzeige', size=(40,3), disabled=True)],
+      [sg.Text(HINWEIS_BAUEN, key='desc_bauen', size=(55, None))],
+      [sg.pin(sg.Text('', key='desc_materialien', size=(55, None), visible=False))],
+      [sg.pin(sg.Text('Anzahl:', key='label_anzahl_bauen', visible=False)),
+       sg.pin(sg.Spin(values=[1], initial_value=1, key='anzahl_bauen', size=(5, 1), readonly=True, visible=False)),
+       sg.pin(sg.Button('Bauen', key='do_bauen', visible=False)),
+       sg.pin(sg.Button('In Warteschlange', key='queue_bauen', visible=False))],
+      [sg.pin(sg.Text('', key='bauen_unmöglich', visible=False, text_color=FARBE_FEHLER))],
+      [sg.HorizontalSeparator()],
+      [sg.pin(sg.Text('', key='bau_status', visible=False, text_color=FARBE_HINWEIS, size=(40, 1)))],
+      [sg.pin(sg.ProgressBar(1, orientation='h', size=(30, 20), key='progressbar_Bauen', visible=False)),
+       sg.pin(sg.Button('Bauen stoppen', key='stop_bauen', visible=False))],
+      [sg.Text('Warteschlange:', font=('Arial', 10, 'bold'))],
+      [sg.Multiline('Keine Aufträge in der Warteschlange.', key='bau_queue_anzeige', size=(55, 4), disabled=True)],
       [sg.Button('Nächsten Bauauftrag stornieren', key='storniere_bauauftrag')]
-    ]),
+    ], vertical_alignment='top'),
   ],
 ]
 
@@ -1949,13 +1983,13 @@ def erstelle_inventar_tab():
 
     # Materialien
     [sg.Text('Materialien:', font=('Arial', 10, 'bold'))],
-    [sg.Column(inventar_layout, scrollable=True, vertical_scroll_only=True, size=(600, 200))],
+    [sg.Column(inventar_layout, scrollable=True, vertical_scroll_only=True, size=(680, 210))],
 
     [sg.HorizontalSeparator()],
 
     # Raumschiffe
     [sg.Text('Raumschiffe:', font=('Arial', 10, 'bold'))],
-    [sg.Column(raumschiff_layout, size=(600, 100))],
+    [sg.Column(raumschiff_layout, pad=(0, 0))],
 
     [sg.HorizontalSeparator()],
 
@@ -1999,9 +2033,9 @@ def planeten_info_text(planet):
 def erstelle_planeten_tab(planet):
   return [
     [sg.Text(planet, font=('Arial', 12, 'bold'))],
-    [sg.Text(PLANETEN_BESCHREIBUNG[planet], size=(60, 2), font=('Arial', 10, 'italic'))],
+    [sg.Text(PLANETEN_BESCHREIBUNG[planet], size=(75, None), font=('Arial', 10, 'italic'))],
     [sg.HorizontalSeparator()],
-    [sg.Text(planeten_info_text(planet), key=f'planet_{planet.lower()}_info', size=(60, 5))],
+    [sg.Text(planeten_info_text(planet), key=f'planet_{planet.lower()}_info', size=(75, None))],
   ]
 
 
@@ -2019,6 +2053,8 @@ lTab_Planets = [
   [
     sg.TabGroup(
       tabs_planets,
+      tab_location='topleft', title_color=FARBE_FELD_TEXT, tab_background_color=FARBE_FELD,
+      selected_title_color='black', selected_background_color=FARBE_OK,
       expand_x=True,
       expand_y=True,
     )
@@ -2102,16 +2138,19 @@ def kaufe_shop_artikel(name):
 
 def get_verkauf_auswahl():
   """Aktuell im Verkaufs-Dropdown gewähltes Material (oder None)."""
-  wahl = window['verkauf_material'].get()
+  anzeige = window['verkauf_material'].get()
+  # Das Dropdown zeigt Anzeigenamen; für den Spielstand zählt der echte Name.
+  wahl = next((m for m in VERKAUFSPREISE if anzeigename(m) == anzeigename(anzeige or '')), None)
   return wahl if wahl and ist_verkaufbar(wahl) else None
 
 
 def aktualisiere_verkauf_anzeige():
   """Aktualisiert Dropdown, Mengen-Spinner und Erlösvorschau im Shop."""
   materialien = verkaufbare_materialien(GAMESTATE['Inventar'])
-  bisher = window['verkauf_material'].get()
+  bisher = get_verkauf_auswahl()
   wahl = bisher if bisher in materialien else (materialien[0] if materialien else '')
-  window['verkauf_material'].update(values=materialien, value=wahl)
+  window['verkauf_material'].update(values=[anzeigename(m) for m in materialien], value=anzeigename(wahl),
+                                    size=(22, None))
 
   if not wahl:
     window['verkauf_menge'].update(values=[0], value=0)
@@ -2128,7 +2167,7 @@ def aktualisiere_verkauf_anzeige():
   window['verkauf_menge'].update(values=list(range(1, bestand + 1)), value=menge)
   window['do_verkaufen'].update(disabled=False)
   window['verkauf_info'].update(
-    value=(f'{wahl}: {VERKAUFSPREISE[wahl]} Credits/Stück, Bestand {bestand}\n'
+    value=(f'{anzeigename(wahl)}: {VERKAUFSPREISE[wahl]} Credits/Stück, Bestand {bestand}\n'
            f'Erlös für {menge}x: {verkaufspreis(wahl, menge)} Credits')
   )
 
@@ -2172,21 +2211,22 @@ lTab_Shop = [
     ], vertical_alignment='top'),
     sg.VerticalSeparator(),
     sg.Column([
-      [sg.Text('', key='shop_beschreibung', visible=False, size=(45, 5))],
-      [sg.Text('', key='shop_preis', visible=False)],
+      [sg.Text(HINWEIS_SHOP, key='shop_beschreibung', size=(50, None))],
+      [sg.pin(sg.Text('', key='shop_preis', visible=False))],
       [
-        sg.Text('Anzahl:', key='shop_label_anzahl', visible=False),
-        sg.Spin([i for i in range(1, 101)], initial_value=1, key='shop_anzahl', size=(5, 1), readonly=True, visible=False),
-        sg.Button('Kaufen', key='do_kaufen', visible=False),
+        sg.pin(sg.Text('Anzahl:', key='shop_label_anzahl', visible=False)),
+        sg.pin(sg.Spin([i for i in range(1, 101)], initial_value=1, key='shop_anzahl', size=(5, 1),
+                       readonly=True, visible=False)),
+        sg.pin(sg.Button('Kaufen', key='do_kaufen', visible=False)),
       ],
-      [sg.Text('', key='shop_kommentar', visible=False, text_color=FARBE_FEHLER)],
+      [sg.pin(sg.Text('', key='shop_kommentar', visible=False, text_color=FARBE_FEHLER))],
     ], vertical_alignment='top'),
   ],
   [sg.HorizontalSeparator()],
   [sg.Text('Verkaufen', font=('Arial', 10, 'bold'))],
   [
     sg.Text('Material:'),
-    sg.Combo(_verkaufbar_start, default_value=(_verkaufbar_start[0] if _verkaufbar_start else ''),
+    sg.Combo([anzeigename(m) for m in _verkaufbar_start], default_value=(anzeigename(_verkaufbar_start[0]) if _verkaufbar_start else ''),
              key='verkauf_material', size=(22, 1), readonly=True, enable_events=True),
     sg.Text('Menge:'),
     sg.Spin([i for i in range(1, 1001)], initial_value=1, key='verkauf_menge',
@@ -2311,13 +2351,15 @@ def aktualisiere_ui_komplett():
   # Detailbereiche zurücksetzen; sie füllen sich bei der nächsten Auswahl wieder
   for key in ('desc_dauer', 'desc_costs', 'desc_voraussetzung', 'comment', 'do_research',
               'already_researched', 'queue_research', 'desc_materialien', 'label_anzahl_bauen',
-              'anzahl_bauen', 'do_bauen', 'queue_bauen', 'bauen_unmöglich', 'desc_mondmission',
+              'anzahl_bauen', 'do_bauen', 'queue_bauen', 'bauen_unmöglich',
               'desc_mondmission_anforderungen', 'do_mondmission', 'mondmission_unmöglich',
-              'mondmission_completed', 'shop_beschreibung', 'shop_preis', 'shop_label_anzahl',
+              'mondmission_completed', 'shop_preis', 'shop_label_anzahl',
               'shop_anzahl', 'do_kaufen', 'shop_kommentar'):
     window[key].update(visible=False)
-  window['desc_research'].update(value='Wähle links eine Technologie aus, um Details zu sehen.')
-  window['desc_bauen'].update(value='Wähle links ein Produkt aus, um Rezept und Bestand zu sehen.')
+  window['desc_research'].update(value=HINWEIS_FORSCHUNG)
+  window['desc_bauen'].update(value=HINWEIS_BAUEN)
+  window['desc_mondmission'].update(value=HINWEIS_MISSION)
+  window['shop_beschreibung'].update(value=HINWEIS_SHOP)
   window['erde_jobs_wiederholen'].update(value=GAMESTATE.get('Jobs_wiederholen', False))
   aktualisiere_statusleiste()
   aktualisiere_alle_anzeigen()
@@ -2388,13 +2430,15 @@ LAYOUT = [
     sg.Column([
       [sg.TabGroup(
       tabs,
-      expand_x=True, expand_y=True, change_submits=True, enable_events=True, key='TabGroup_Main', tab_location='top')]
+      expand_x=True, expand_y=True, change_submits=True, enable_events=True, key='TabGroup_Main', tab_location='topleft',
+      title_color=FARBE_FELD_TEXT, tab_background_color=FARBE_FELD, selected_title_color='black',
+      selected_background_color=FARBE_OK)]
     ], expand_x=True, expand_y=True, pad=(0, 0)),
     sg.Column([[sg.Image('images/TAB_HQ.png', key='img_Spalte3')]], vertical_alignment='center'),
   ],
   [sg.Text('Logbuch', font=('Arial', 9, 'bold'))],
   [sg.Multiline(sLog, font=('Consolas', 9), disabled=True, size=(100, 5), key='Log',
-                expand_x=True, autoscroll=False, background_color='#14303D', text_color='#D6E6EC')],
+                expand_x=True, autoscroll=False, background_color=FARBE_FELD, text_color=FARBE_FELD_TEXT)],
 ]
 
 # Auswahl im UI (nur Anzeige - laufende Vorgänge haben eigene Variablen)
@@ -2409,6 +2453,29 @@ lLog = []
 uebernehme_spielstand()
 
 window = sg.Window(config.TITLE, LAYOUT, size=config.WINDOW_SIZE, resizable=True, finalize=True)
+window.set_min_size(config.WINDOW_SIZE)
+
+
+def feinschliff_widgets():
+  """Einstellungen, die FreeSimpleGUI nicht anbietet, direkt an den tkinter-Widgets."""
+  for element in window.key_dict.values():
+    widget = getattr(element, 'Widget', None)
+    if widget is None:
+      continue
+    klasse = widget.winfo_class()
+    if klasse == 'Spinbox':
+      # 'readonly' hat eine eigene, sonst helle Hintergrundfarbe
+      widget.configure(readonlybackground=FARBE_FELD)
+    elif klasse in ('Checkbutton', 'Radiobutton'):
+      widget.configure(selectcolor=FARBE_FELD)
+    elif klasse == 'Label':
+      # Etwas früher umbrechen, sonst wird der letzte Buchstabe abgeschnitten
+      umbruch = int(str(widget.cget('wraplength')))
+      if umbruch > 100:
+        widget.configure(wraplength=umbruch - 12)
+
+
+feinschliff_widgets()
 # Tastenkürzel: Strg+S speichert in den aktiven Slot, F1 öffnet die Hilfe zum aktuellen Tab
 window.bind('<Control-s>', 'hotkey_speichern')
 window.bind('<F1>', 'hotkey_hilfe')
@@ -2456,6 +2523,33 @@ def verarbeite_bau_tick():
       baue(auftrag['name'], auftrag['anzahl'])
     else:
       aktualisiere_bau_queue_anzeige()
+
+
+_detail_stand = None
+
+def aktualisiere_details():
+  """Zieht die Detailbereiche der Tabs nach, wenn sich Vorräte oder Guthaben geändert haben.
+
+  Ohne das bliebe z.B. 'Forschungspunkte reichen nicht aus' stehen, bis man die
+  Technologie erneut anklickt.
+  """
+  global _detail_stand
+  stand = (iCredits, iForschungspunkte, dict(GAMESTATE['Inventar']), copy.deepcopy(GAMESTATE.get('Lager')),
+           copy.deepcopy(GAMESTATE['Raumschiffe']), [freie_astronauten(p) for p in ALLE_PLANETEN])
+  if stand == _detail_stand:
+    return
+  _detail_stand = stand
+  aktualisiere_inventar_statistiken()
+  aktualisiere_verkauf_anzeige()
+  if sAktuelle_Forschung:
+    zeige_Forschung(sAktuelle_Forschung)
+  if sAktuelles_Bauen:
+    zeige_bauen(sAktuelles_Bauen)
+  if sAktuelle_Mondmission:
+    zeige_mondmission(sAktuelle_Mondmission)
+  if sAktueller_Shop_Artikel:
+    zeige_shop_artikel(sAktueller_Shop_Artikel)
+  aktualisiere_reise_info(lese_reise_formular())
 
 
 def verarbeite_tick():
@@ -2522,6 +2616,7 @@ def verarbeite_tick():
   # Erfolge und Tutorial-Ziel einmal pro Zyklus auffrischen
   pruefe_und_melde_erfolge()
   aktualisiere_ziel_anzeige()
+  aktualisiere_details()
   aktualisiere_statusleiste()
 
 
@@ -2600,7 +2695,7 @@ def verarbeite_event(event, values):
   global sAktuelle_Forschung, sAktuelles_Bauen, sAktuelle_Mondmission, sAktueller_Shop_Artikel
   values = values or {}
 
-  if event in (sg.WINDOW_CLOSED, 'Exit::exit'):
+  if event in (sg.WINDOW_CLOSED, 'Beenden::exit'):
     # Nach einem Klick auf das X existiert das Fenster nicht mehr.
     dump_gamestate(zeige_status=False)
     return False
@@ -2668,10 +2763,10 @@ def verarbeite_event(event, values):
 
   # ---- Speichern / Laden / Hilfe (Menü) ----
   elif event == 'Neues Spiel::neues_spiel':
-    antwort = sg.popup_yes_no(
+    antwort = sg.popup(
       f'Ein neues Spiel überschreibt den Spielstand in Slot {aktiver_slot}.\n\n'
-      'Wirklich neu beginnen?', title='Neues Spiel', keep_on_top=True)
-    if antwort == 'Yes':
+      'Wirklich neu beginnen?', title='Neues Spiel', custom_text=('Ja', 'Nein'), keep_on_top=True)
+    if antwort == 'Ja':
       neues_spiel()
 
   elif '::save_slot_' in event:

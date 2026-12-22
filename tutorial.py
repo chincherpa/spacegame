@@ -284,7 +284,7 @@ HILFE_ALLGEMEIN = (
     '8. Mondbasen Bauplan herstellen und die Weltraumstation bauen - gewonnen.\n\n'
     'Das Spiel läuft in Echtzeit: alle paar Sekunden vergeht ein Zyklus. '
     'Es wird automatisch in den aktiven Slot gespeichert - auch laufende '
-    'Forschung und Bauaufträge. Über "File" kannst du in drei Slots speichern '
+    'Forschung und Bauaufträge. Über "Datei" kannst du in drei Slots speichern '
     'und laden oder ein neues Spiel beginnen.\n\n'
     'Tipp: Die Anzeige "Nächstes Ziel" im HQ sagt dir jederzeit, was als '
     'Nächstes ansteht.\n\n'

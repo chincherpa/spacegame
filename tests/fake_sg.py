@@ -52,6 +52,7 @@ def _sammle(obj, gefunden):
 class FakeWindow:
     def __init__(self, titel, layout, **kwargs):
         self.elemente = {}
+        self.key_dict = {}  # echte tkinter-Widgets gibt es hier nicht
         _sammle(layout, self.elemente)
         self.geschlossen = False
 
@@ -62,6 +63,9 @@ class FakeWindow:
         return TIMEOUT_KEY, {}
 
     def bind(self, *args):
+        pass
+
+    def set_min_size(self, size):
         pass
 
     def refresh(self):
@@ -82,15 +86,15 @@ def erstelle_modul():
     modul.WINDOW_CLOSED = WINDOW_CLOSED
     modul.Window = FakeWindow
     modul.popups = []            # Protokoll aller Popups: (name, args)
-    modul.antwort_ja_nein = 'Yes'
+    modul.antwort_ja_nein = 'Ja'
 
     def popup(name, rueckgabe=None):
         def zeige(*args, **kwargs):
             modul.popups.append((name, args))
-            return modul.antwort_ja_nein if name == 'popup_yes_no' else rueckgabe
+            return modul.antwort_ja_nein if 'custom_text' in kwargs else rueckgabe
         return zeige
 
-    for name in ('popup', 'popup_no_wait', 'popup_scrolled', 'popup_yes_no'):
+    for name in ('popup', 'popup_no_wait', 'popup_scrolled'):
         setattr(modul, name, popup(name))
     modul.theme = lambda *a, **k: None
     modul.theme_button_color = lambda *a, **k: ('white', 'blue')

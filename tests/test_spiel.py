@@ -262,7 +262,7 @@ class TestSpeichern:
 
     def test_neues_spiel_fragt_nach(self, spiel):
         import sys
-        sys.modules['FreeSimpleGUI'].antwort_ja_nein = 'No'
+        sys.modules['FreeSimpleGUI'].antwort_ja_nein = 'Nein'
         spiel.iCredits = 999
         spiel.verarbeite_event('Neues Spiel::neues_spiel', {})
         assert spiel.iCredits == 999
@@ -616,3 +616,52 @@ class TestShopUndUI:
         spiel.verarbeite_event('starte_raumsonde', {})
         ticks(spiel, 8)
         assert spiel.GAMESTATE['Planeten']['Mars']['entdeckt']
+
+
+class TestDetailsBleibenAktuell:
+    """Eine offene Auswahl zieht nach, ohne dass man sie erneut anklickt."""
+
+    def test_forschung_wird_bezahlbar(self, spiel):
+        spiel.verarbeite_event('Erforsche Eisenbarren', {})
+        assert not spiel.window['do_research'].visible
+        spiel.iForschungspunkte = 5
+        ticks(spiel, 1)
+        assert spiel.window['do_research'].visible
+        assert not spiel.window['comment'].visible
+
+    def test_werkstatt_bekommt_material(self, spiel):
+        erforsche_alles(spiel)
+        inventar(spiel)['Roheisen'] = 0
+        spiel.verarbeite_event('baue_Eisenbarren', {})
+        assert not spiel.window['do_bauen'].visible
+        inventar(spiel)['Roheisen'] = 50
+        ticks(spiel, 1)
+        assert spiel.window['do_bauen'].visible
+
+    def test_shop_folgt_den_credits(self, spiel):
+        spiel.iCredits = 0
+        spiel.verarbeite_event('shop_Roheisen', {})
+        assert not spiel.window['do_kaufen'].visible
+        spiel.iCredits = 1000
+        ticks(spiel, 1)
+        assert spiel.window['do_kaufen'].visible
+
+    def test_reise_info_folgt_dem_vorrat(self, spiel):
+        bereite_flug_vor(spiel)
+        inventar(spiel)['Treibstoff'] = 0
+        for key in ('reise_von_Erde', 'reise_zu_Mond', 'reise_raumschiff_Mondlander'):
+            spiel.window[key].update(True)
+        ticks(spiel, 1)
+        assert 'Es fehlt' in spiel.window['reise_info'].get()
+        inventar(spiel)['Treibstoff'] = 10
+        ticks(spiel, 1)
+        assert 'Es fehlt:' not in spiel.window['reise_info'].get()
+
+
+def test_material_mit_anzeigename_laesst_sich_verkaufen(spiel):
+    inventar(spiel)['Seltene_Mineralien'] = 2
+    spiel.window['verkauf_material'].update(value='Seltene Mineralien')
+    spiel.aktualisiere_verkauf_anzeige()
+    assert spiel.window['verkauf_info'].get().startswith('Seltene Mineralien')
+    spiel.verarbeite_event('do_verkaufen', {})
+    assert inventar(spiel)['Seltene_Mineralien'] == 1

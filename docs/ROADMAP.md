@@ -11,7 +11,7 @@ This document contains the feature roadmap and TODO items for the Spacegame proj
 
 - `baue()`, `beende_bauen()`, `stoppe_bauen()` work on the running order
   (`sLaufender_Bau`), independent of what is selected in the UI
-- Build queue ("In Queue stellen") with a quantity per order; materials are
+- Build queue ("In Warteschlange") with a quantity per order; materials are
   taken when an order starts, and an order waits while materials are missing
 - Cancelling returns materials for unfinished pieces
 - Running build and queue are saved and restored
@@ -46,7 +46,7 @@ This document contains the feature roadmap and TODO items for the Spacegame proj
 **Current State**:
 - Basic mechanics are present
 - Research tree with dependencies exists
-- Research queue implemented: "In Queue stellen" button appears when research is active; auto-starts next research on completion
+- Research queue implemented: "In Warteschlange" button appears when research is active; auto-starts next research on completion
 
 **TODO**:
 - Add visual connection/list of possible next researches in UI
